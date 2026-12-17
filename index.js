@@ -313,8 +313,6 @@ await pool.query(`
   await ensureColumn('prospects','archived_at','TIMESTAMP NULL');
   await ensureColumn('prospects','archive_reason','VARCHAR(100) NULL');
   await ensureColumn('prospects','assistance_mode',"VARCHAR(20) NOT NULL DEFAULT 'BOT'");
-  // Contexte de la publicité Meta à l'origine de la conversation WhatsApp.
-  await ensureColumn('prospects','ad_context','LONGTEXT NULL');
   await pool.query(`CREATE TABLE IF NOT EXISTS prospects_historique(
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     prospect_id INT NOT NULL,
@@ -500,11 +498,8 @@ async function loadProspect(phone){
  try{
   const[p]=await pool.query("SELECT * FROM prospects WHERE whatsapp_id=? LIMIT 1",[phone]); if(!p.length)return null;
   const x=p[0]; const[m]=await pool.query("SELECT direction,message,message_type,created_at FROM messages WHERE prospect_id=? ORDER BY id ASC LIMIT 100",[x.id]);
-  let adContext=null;
-  try { adContext=x.ad_context ? JSON.parse(x.ad_context) : null; } catch (_) { adContext=null; }
   return {
   phone:x.whatsapp_id,
-  adContext,
   name:x.nom||"",
   state:x.etat_conversation==="TERMINE"?"DONE":"MENU",
   service:x.service||null,
@@ -528,40 +523,6 @@ async function loadProspect(phone){
 };
  }catch(e){console.error("❌ MYSQL : erreur loadProspect :",e.message);return null;}
 }
-// Conserve le contexte de la publicité Meta liée au premier message WhatsApp.
-function nettoyerContextePublicite(referral){
-  if(!referral || typeof referral!=="object") return null;
-  const pick=(...values)=>{
-    const value=values.find(v=>typeof v==="string" && v.trim());
-    return value ? value.trim().slice(0,1200) : null;
-  };
-  const context={
-    source_type:pick(referral.source_type),
-    source_id:pick(referral.source_id),
-    source_url:pick(referral.source_url),
-    headline:pick(referral.headline),
-    body:pick(referral.body),
-    media_type:pick(referral.media_type),
-    media_url:pick(referral.image_url,referral.video_url,referral.thumbnail_url)
-  };
-  return Object.values(context).some(Boolean) ? context : null;
-}
-async function attacherContextePublicite(session, referral){
-  const context=nettoyerContextePublicite(referral);
-  if(!context) return;
-  session.adContext=context;
-  if(dbReady && pool){
-    try{
-      await pool.query(
-        "UPDATE prospects SET ad_context=? WHERE whatsapp_id=?",
-        [JSON.stringify(context),session.phone]
-      );
-    }catch(e){
-      console.error("⚠️ Enregistrement du contexte publicitaire impossible :",e.message);
-    }
-  }
-}
-
 const SERVICES={"1":"Vidéosurveillance","2":"Contrôle d'accès","3":"Alarme intrusion","4":"SSI / CMSI","5":"Motorisation de portail","6":"Domotique","7":"Réseau informatique","8":"Demande de devis","9":"Conseiller"};
 function normalizeForApi(phone){
   let n=String(phone||"").replace(/[^\d]/g,"");
@@ -703,7 +664,6 @@ async function repondreWhatsAppAvecIA(session, message) {
     projet: session.project || null,
     quantite: session.quantity || null,
     delai: session.delay || null,
-    publicite_origine: session.adContext || null,
     historique
   };
   const prompt = `
@@ -714,9 +674,6 @@ Services confirmés : vidéosurveillance, contrôle d'accès, alarme intrusion, 
 RÈGLES :
 - Réponds en français, naturellement, clairement, avec un ton professionnel et chaleureux.
 - Réponds à la question en tenant compte de l'historique et du contexte du prospect.
-- Si le champ publicite_origine est renseigné, considère cette publicité comme le contexte prioritaire de la demande : identifie le produit/service annoncé à partir de son titre et de son texte, puis réponds précisément sur cette offre.
-- Ne remplace jamais le sujet de la publicité par un autre service du catalogue. Par exemple, une publicité sur la motorisation d'un portail battant ne doit pas déclencher une réponse sur le contrôle d'accès de plusieurs portes.
-- Si le texte de la publicité est insuffisant, pose une question de précision sans inventer de caractéristiques.
 - N'invente jamais de prix, disponibilité, caractéristique technique, garantie ou engagement commercial.
 - Si des détails sont nécessaires, pose au maximum deux questions courtes.
 - Pour un devis ou un prix personnalisé, explique que l'équipe doit confirmer les détails et propose le conseiller.
@@ -737,10 +694,8 @@ ${String(message || "").slice(0, 3000)}
 }
 // ================== FIN AGENT IA WHATSAPP ==================
 
-async function processMessage(from,name,text,waId=null,type="text",referral=null){
- const s=await getSession(from,name);
- await attacherContextePublicite(s,referral);
- const msg=String(text||"").trim();await addHistory(s,"entrant",msg,waId,type);
+async function processMessage(from,name,text,waId=null,type="text"){
+ const s=await getSession(from,name),msg=String(text||"").trim();await addHistory(s,"entrant",msg,waId,type);
  let r;
  if(isConversationStart(msg)){s.state="MENU";s.service=null;r=mainMenu();await addHistory(s,"sortant",r);return r;}
 
@@ -1065,11 +1020,11 @@ app.post("/webhook",(req,res)=>{console.log("===== WEBHOOK WHATSAPP =====");cons
     if(dbReady&&pool){
       const [humanRows]=await pool.query("SELECT assistance_mode FROM prospects WHERE whatsapp_id=? LIMIT 1",[from]);
       if(humanRows.length&&String(humanRows[0].assistance_mode||"BOT").toUpperCase()==="HUMAIN"){
-        const s=await getSession(from,name); await attacherContextePublicite(s,m.referral); await addHistory(s,"entrant",t,m.id||null,type);notifierChangementWhatsApp("message");
+        const s=await getSession(from,name); await addHistory(s,"entrant",t,m.id||null,type);notifierChangementWhatsApp("message");
         console.log("📩 Message entrant enregistré — mode humain actif pour",from); return;
       }
     }
-    const r=await processMessage(from,name,t,m.id||null,type,m.referral||null); const x=await sendText(from,r);
+    const r=await processMessage(from,name,t,m.id||null,type); const x=await sendText(from,r);
     console.log("✅ REPONSE WHATSAPP ENVOYÉE :",JSON.stringify(x));notifierChangementWhatsApp("message");
   }catch(e){console.error("❌ ERREUR TRAITEMENT / ENVOI :",e.response?.data||e.message);}
 })();}}}catch(e){console.error("❌ ERREUR WEBHOOK :",e);}});
