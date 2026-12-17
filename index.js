@@ -590,65 +590,50 @@ function choiceLabel(c,s){const m={"Vidéosurveillance":["Maison","Bureau","Comm
 function quoteRequestMessage(){return`Parfait 👍\n\nPour préparer votre demande de devis, indiquez-moi :\n\n📍 *La localisation du projet*\n📝 *Une courte description du besoin*\n🔢 *La quantité approximative* (caméras, portes, équipements, etc.)\n\nVous pouvez répondre en une seule fois ou étape par étape.`;}
 
 // ================== AGENT IA WHATSAPP : REPLI DU CHATBOT ==================
-function estQuestionLibreWhatsApp(texte) {
-  const brut = String(texte || "").trim();
-  const n = brut.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  if (!n || /^\d+$/.test(n)) return false;
-  return /[?¿]/.test(brut) ||
-    /\b(combien|prix|tarif|cout|coût|comment|pourquoi|quel|quelle|quels|quelles|est ce que|est-ce que|pouvez vous|pouvez-vous|avez vous|avez-vous|je voudrais savoir|j'aimerais savoir|expliquez|fonctionne|disponible|garantie|installez vous|installez-vous)\b/.test(n);
+function normaliserIntentionWhatsApp(texte) {
+  return String(texte || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[’']/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-async function repondreWhatsAppAvecIA(session, message) {
-  const historique = (session.history || []).slice(-12).map(x => ({
-    sens: x.direction === "entrant" ? "Prospect" : "VisionProtection",
-    message: String(x.text || "").slice(0, 1200)
-  }));
-
-  const prompt = `
-Tu es l'agent commercial IA de VisionProtection & Informatique à Abidjan, en Côte d'Ivoire.
-Tu interviens en complément du chatbot WhatsApp quand une demande libre ne correspond pas à ses menus.
-Services confirmés : vidéosurveillance, contrôle d'accès, alarme intrusion, SSI/CMSI, motorisation de portail, domotique, réseau informatique et demandes de devis.
-
-RÈGLES IMPORTANTES :
-- Réponds en français, naturellement, clairement, avec un ton professionnel et chaleureux.
-- Réponds directement à la question du prospect en tenant compte de l'historique.
-- Ne prétends pas connaître un prix, une disponibilité, une caractéristique technique ou une garantie qui n'est pas fournie dans le contexte.
-- Si des détails sont nécessaires, pose au maximum 2 questions courtes pour préciser le besoin.
-- Pour un prix ou un devis personnalisé, explique que l'équipe doit confirmer les détails et propose de transmettre la demande à un conseiller.
-- Si tu ne peux pas répondre de façon fiable, dis-le honnêtement et invite le prospect à taper 9 pour parler à un conseiller.
-- Ne prétends jamais qu'un devis, une commande ou une intervention a été validé.
-- Réponds uniquement avec le message à envoyer sur WhatsApp, sans titre ni commentaire technique.
-
-ÉTAT ACTUEL DU PROSPECT :
-${JSON.stringify({
-  nom: session.name || "Non communiqué",
-  service: session.service || null,
-  type_site: session.siteType || null,
-  localisation: session.location || null,
-  projet: session.project || null,
-  quantite: session.quantity || null,
-  delai: session.delay || null,
-  historique
-}, null, 2)}
-
-NOUVEAU MESSAGE :
-${String(message || "").slice(0, 3000)}
-`;
-  const result = await callGemini(prompt, { max503Retries: 1 });
-  const answer = String(result.text || "").trim();
-  if (!answer) throw new Error("Réponse WhatsApp IA vide.");
-  return answer.slice(0, 4000);
+function estOuvertureGeneraleWhatsApp(texte) {
+  const n = normaliserIntentionWhatsApp(texte);
+  if (!n) return false;
+  const ouverturesExactes = new Set([
+    "bonjour", "bjr", "bonsoir", "bonsoir a vous", "salut", "slt",
+    "coucou", "hello", "bon matin", "bonne soiree",
+    "interesse", "je suis interesse", "je suis interessee",
+    "je suis interesse par vos services", "je suis interessee par vos services",
+    "puis je en savoir plus", "puis je avoir plus d informations",
+    "je voudrais en savoir plus", "je voudrais des renseignements",
+    "je souhaite avoir des renseignements", "je veux des renseignements",
+    "vos services", "quels sont vos services", "que proposez vous",
+    "je voudrais plus d informations", "je souhaite plus d informations",
+    "interesse par votre annonce", "votre publicite m interesse",
+    "menu", "start", "0"
+  ]);
+  if (ouverturesExactes.has(n)) return true;
+  return /^(bonjour|bonsoir|salut|coucou|hello)\b/.test(n) ||
+    /^(je suis interesse|je suis interessee|interesse|interessee)\b/.test(n) ||
+    /^(puis je en savoir plus|je voudrais en savoir plus|je voudrais des renseignements|je souhaite des renseignements)\b/.test(n);
 }
-// ================== FIN AGENT IA WHATSAPP ==================
 
-
-// ================== AGENT IA WHATSAPP : REPLI DU CHATBOT ==================
+// Le point d'interrogation seul ne déclenche jamais Gemini.
 function estQuestionLibreWhatsApp(texte) {
-  const brut = String(texte || "").trim();
-  const n = brut.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  if (!n || /^\d+$/.test(n)) return false;
-  return /[?¿]/.test(brut) ||
-    /\b(combien|prix|tarif|cout|comment|pourquoi|quel|quelle|quels|quelles|est ce que|pouvez vous|avez vous|je voudrais savoir|j'aimerais savoir|expliquez|fonctionne|disponible|garantie|installez vous)\b/.test(n);
+  const n = normaliserIntentionWhatsApp(texte);
+  if (!n || /^\d+$/.test(n) || estOuvertureGeneraleWhatsApp(n)) return false;
+  const marqueursConcrets =
+    /\b(combien|prix|tarif|cout|budget|devis|quel|quelle|quels|quelles|comment|pourquoi|est ce que|pouvez vous|avez vous|garantie|disponible|fonctionne|installer|installation|installez|configurer|configuration|compatible|difference|comparaison|dimensionner|choisir|conseiller|recommande|recommandez)\b/;
+  const domainesEtBesoins =
+    /\b(moteur|motorisation|portail|coulissant|battant|camera|cameras|videosurveillance|nvr|dvr|alarme|intrusion|controle d acces|badge|biometrie|empreinte|visiophone|interphone|cloture electrique|ssi|cmsi|incendie|domotique|reseau|wifi|fibre|pointeuse|lecteur|serrure|porte|site|immeuble|bureau|commerce|usine)\b/;
+  return (marqueursConcrets.test(n) && domainesEtBesoins.test(n)) ||
+    (/\b(je veux|je souhaite|j aimerais|nous voulons|nous souhaitons)\b/.test(n) && domainesEtBesoins.test(n)) ||
+    (/\b(mon portail|ma porte|mon installation|notre entreprise|mon domicile|ma maison)\b/.test(n) && domainesEtBesoins.test(n));
 }
 
 async function repondreWhatsAppAvecIA(session, message) {
@@ -699,36 +684,50 @@ async function processMessage(from,name,text,waId=null,type="text"){
  let r;
  if(isConversationStart(msg)){s.state="MENU";s.service=null;r=mainMenu();await addHistory(s,"sortant",r);return r;}
 
- // Repli IA : question libre, choix non reconnu ou nouvelle demande après clôture.
-// Réponse IA : question libre, choix invalide ou nouvelle demande
-const questionLibre = estQuestionLibreWhatsApp(msg);
+ // Les salutations, marques d'intérêt et messages publicitaires génériques
+ // ouvrent directement le menu du chatbot.
+ if (estOuvertureGeneraleWhatsApp(msg)) {
+   s.state = "MENU";
+   s.service = null;
+   s.siteType = null;
+   r = mainMenu();
+   await addHistory(s, "sortant", r);
+   return r;
+ }
 
-const choixMenuInvalide =
-  s.state === "MENU" && !SERVICES[msg];
+ // Les choix attendus par le parcours restent gérés par le chatbot.
+ const choixMenuValide = s.state === "MENU" && Boolean(SERVICES[msg]);
+ const choixEtapeValide = s.state === "SITE_TYPE" &&
+   /^[1-9]\d*$/.test(msg) && choiceLabel(msg, s.service) !== msg;
 
-const choixEtapeInvalide =
-  s.state === "SITE_TYPE" &&
-  (!/^[1-9]\d*$/.test(msg) || choiceLabel(msg, s.service) === msg);
+ // Gemini intervient uniquement pour une question concrète liée à un besoin.
+ if (!choixMenuValide && !choixEtapeValide && estQuestionLibreWhatsApp(msg)) {
+   try {
+     r = await repondreWhatsAppAvecIA(s, msg);
+   } catch (aiError) {
+     console.error("⚠️ Agent IA WhatsApp indisponible :", aiError.message);
+     r = "Je souhaite vous apporter une réponse fiable, mais je n'arrive pas à traiter votre demande pour le moment. 🙏\n\nVous pouvez préciser votre besoin ou taper *9* pour parler à un conseiller VisionProtection.";
+   }
+   await addHistory(s, "sortant", r);
+   return r;
+ }
 
-const nouveauMessageApresCloture =
-  s.state === "DONE" && msg !== "8";
+ // Un choix invalide au menu réaffiche le menu sans appeler Gemini.
+ if (s.state === "MENU" && !SERVICES[msg]) {
+   r = `Je n'ai pas reconnu votre choix.\n\n${mainMenu()}`;
+   await addHistory(s, "sortant", r);
+   return r;
+ }
 
-if (
-  choixMenuInvalide ||
-  choixEtapeInvalide ||
-  nouveauMessageApresCloture ||
-  (questionLibre && !SERVICES[msg])
-) {
-  try {
-    r = await repondreWhatsAppAvecIA(s, msg);
-  } catch (aiError) {
-    console.error("⚠️ Agent IA WhatsApp indisponible :", aiError.message);
-    r = "Je souhaite vous apporter une réponse fiable, mais je n'arrive pas à traiter votre demande pour le moment. 🙏\n\nVous pouvez préciser votre besoin ou taper *9* pour parler à un conseiller VisionProtection.";
-  }
-
-  await addHistory(s, "sortant", r);
-  return r;
-}
+ // Après clôture, une nouvelle demande non technique revient au menu.
+ if (s.state === "DONE" && msg !== "8") {
+   s.state = "MENU";
+   s.service = null;
+   r = mainMenu();
+   await addHistory(s, "sortant", r);
+   return r;
+ }
+ if (s.state === "DONE" && msg === "8") s.state = "MENU";
  if(s.state==="MENU"){if(!SERVICES[msg])r=`Je n'ai pas reconnu votre choix.\n\n${mainMenu()}`;else{const svc=SERVICES[msg];s.service=svc;
 if(svc==="Vidéosurveillance"){
   const images=[
@@ -1017,12 +1016,22 @@ async function sendImage(to, imageUrl, caption = "") {
 app.get("/webhook",(req,res)=>{if(req.query["hub.mode"]==="subscribe"&&req.query["hub.verify_token"]===VERIFY_TOKEN){console.log("✅ WEBHOOK META VÉRIFIÉ");return res.status(200).send(req.query["hub.challenge"]);}res.sendStatus(403);});
 app.post("/webhook",(req,res)=>{console.log("===== WEBHOOK WHATSAPP =====");console.log(JSON.stringify(req.body,null,2));res.sendStatus(200);try{for(const item of req.body?.entry||[])for(const change of item?.changes||[]){const v=change?.value;if(!v)continue;if(!v.messages?.length){if(v.statuses)console.log("STATUS WHATSAPP :",JSON.stringify(v.statuses,null,2));continue;}const contacts=v.contacts||[];for(const m of v.messages){const from=m.from,c=contacts.find(x=>x.wa_id===from)||contacts[0]||{},name=c?.profile?.name||"";let t="",type=m.type||"unknown";if(type==="text")t=m.text?.body||"";else if(type==="interactive"){const i=m.interactive||{};t=i.type==="button_reply"?(i.button_reply?.id||i.button_reply?.title||""):(i.list_reply?.id||i.list_reply?.title||"");}else if(type==="button")t=m.button?.text||m.button?.payload||"";if(!t)continue;(async()=>{
   try{
-    if(dbReady&&pool){
-      const [humanRows]=await pool.query("SELECT assistance_mode FROM prospects WHERE whatsapp_id=? LIMIT 1",[from]);
-      if(humanRows.length&&String(humanRows[0].assistance_mode||"BOT").toUpperCase()==="HUMAIN"){
-        const s=await getSession(from,name); await addHistory(s,"entrant",t,m.id||null,type);notifierChangementWhatsApp("message");
-        console.log("📩 Message entrant enregistré — mode humain actif pour",from); return;
-      }
+    // Sans accès à MySQL, le mode d'assistance ne peut pas être vérifié :
+    // on suspend donc toute réponse automatique par sécurité.
+    if(!dbReady||!pool){
+      const s=await getSession(from,name);
+      await addHistory(s,"entrant",t,m.id||null,type);
+      notifierChangementWhatsApp("message");
+      console.warn("⏸️ Réponse automatique suspendue : mode BOT/HUMAIN non vérifiable (MySQL indisponible) pour",from);
+      return;
+    }
+    const [humanRows]=await pool.query("SELECT assistance_mode FROM prospects WHERE whatsapp_id=? OR telephone=? LIMIT 1",[from,from]);
+    if(humanRows.length&&String(humanRows[0].assistance_mode||"BOT").toUpperCase()==="HUMAIN"){
+      const s=await getSession(from,name);
+      await addHistory(s,"entrant",t,m.id||null,type);
+      notifierChangementWhatsApp("message");
+      console.log("📩 Message entrant enregistré — mode humain actif pour",from);
+      return;
     }
     const r=await processMessage(from,name,t,m.id||null,type); const x=await sendText(from,r);
     console.log("✅ REPONSE WHATSAPP ENVOYÉE :",JSON.stringify(x));notifierChangementWhatsApp("message");
