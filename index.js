@@ -1314,6 +1314,80 @@ app.get("/api/assistant/bilan",verifierAccesAssistant,async(req,res)=>{
   }
 });
 
+// API dédiée à VisionProtection Assistant IA : fiches prospects actives.
+// Lecture seule : aucune création, modification, suppression ou envoi de message.
+app.get("/api/assistant/prospects",verifierAccesAssistant,async(req,res)=>{
+  try{
+    if(!dbReady||!pool){
+      return res.status(503).json({success:false,message:"Base CRM indisponible."});
+    }
+
+    const rawLimit=Number.parseInt(String(req.query.limit||"200"),10);
+    const rawOffset=Number.parseInt(String(req.query.offset||"0"),10);
+    const limit=Number.isFinite(rawLimit)?Math.min(Math.max(rawLimit,1),500):200;
+    const offset=Number.isFinite(rawOffset)?Math.max(rawOffset,0):0;
+
+    const conditions=["COALESCE(archive_status,'ACTIF')='ACTIF'"];
+    const params=[];
+    if(req.query.updated_since!==undefined){
+      const updatedSince=String(req.query.updated_since).trim();
+      if(!updatedSince || updatedSince.length>40 || Number.isNaN(Date.parse(updatedSince))){
+        return res.status(400).json({
+          success:false,
+          message:"Paramètre updated_since invalide. Utilisez une date ISO 8601."
+        });
+      }
+      conditions.push("updated_at >= ?");
+      params.push(updatedSince);
+    }
+
+    const where=conditions.join(" AND ");
+    const [[countRow]]=await pool.query(
+      `SELECT COUNT(*) AS total FROM prospects WHERE ${where}`,
+      params
+    );
+    const [rows]=await pool.query(
+      `SELECT
+        id,
+        nom,
+        telephone,
+        entreprise,
+        ville,
+        service,
+        besoin,
+        statut,
+        etat_conversation,
+        created_at,
+        updated_at
+      FROM prospects
+      WHERE ${where}
+      ORDER BY updated_at DESC, id DESC
+      LIMIT ? OFFSET ?`,
+      [...params,limit,offset]
+    );
+
+    const total=Number(countRow.total||0);
+    return res.json({
+      success:true,
+      source:"VisionProtection CRM",
+      lectureSeule:true,
+      count:rows.length,
+      total,
+      limit,
+      offset,
+      hasMore:offset+rows.length<total,
+      prospects:rows
+    });
+  }catch(error){
+    console.error("Erreur prospects Assistant IA :",error.message);
+    return res.status(500).json({
+      success:false,
+      message:"Impossible de consulter les prospects CRM."
+    });
+  }
+});
+
+
 app.get("/crm", (req, res) => {
   res.sendFile(__dirname + "/public/crm.html");
 });
