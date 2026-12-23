@@ -641,8 +641,8 @@ function estReponseConformeQualification(session, texte) {
   const n = normaliserIntentionWhatsApp(texte);
   if (!n || estOuvertureGeneraleWhatsApp(n)) return false;
   if (/^(non|non merci|quoi|hein|je ne sais pas|je sais pas|je comprends pas|expliquez|repetez|pardon)$/.test(n)) return false;
-  if (/[?？]/.test(String(texte || "")) && /\b(quel|quelle|quels|quelles|comment|pourquoi|combien|marque|prix|tarif|garantie|compatible|proposez|recommandez)\b/.test(n)) return false;
-  if (estQuestionLibreWhatsApp(n)) return false;
+  if ((/[?？]/.test(String(texte || "")) || /^(quel|quelle|quels|quelles|comment|pourquoi|combien|est ce que|pouvez vous|avez vous)\b/.test(n)) &&
+      /\b(quel|quelle|quels|quelles|comment|pourquoi|combien|marque|prix|tarif|garantie|compatible|proposez|recommandez|moteur|portail|camera|alarme|controle d acces|visiophone|incendie|domotique|reseau)\b/.test(n)) return false;
 
   switch (session.state) {
     case "SITE_TYPE":
@@ -733,7 +733,7 @@ async function processMessage(from,name,text,waId=null,type="text"){
  // est transmise à l'IA sans modifier l'étape active ni les champs déjà validés.
  const reponseQualificationConforme = estReponseConformeQualification(s, msg);
  if (!choixMenuValide && !choixEtapeValide &&
-     (estQuestionLibreWhatsApp(msg) || !reponseQualificationConforme) &&
+     !reponseQualificationConforme &&
      !["MENU", "DONE"].includes(s.state)) {
    try {
      r = await repondreWhatsAppAvecIA(s, msg);
