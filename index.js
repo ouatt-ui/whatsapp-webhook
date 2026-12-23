@@ -630,10 +630,39 @@ function estQuestionLibreWhatsApp(texte) {
   const marqueursConcrets =
     /\b(combien|prix|tarif|cout|budget|devis|quel|quelle|quels|quelles|comment|pourquoi|est ce que|pouvez vous|avez vous|garantie|disponible|fonctionne|installer|installation|installez|configurer|configuration|compatible|difference|comparaison|dimensionner|choisir|conseiller|recommande|recommandez)\b/;
   const domainesEtBesoins =
-    /\b(moteur|motorisation|portail|coulissant|battant|camera|cameras|videosurveillance|nvr|dvr|alarme|intrusion|controle d acces|badge|biometrie|empreinte|visiophone|interphone|cloture electrique|ssi|cmsi|incendie|domotique|reseau|wifi|fibre|pointeuse|lecteur|serrure|porte|site|immeuble|bureau|commerce|usine)\b/;
+    /\b(marque|marques|moteur|motorisation|portail|coulissant|battant|camera|cameras|videosurveillance|nvr|dvr|alarme|intrusion|controle d acces|badge|biometrie|empreinte|visiophone|interphone|cloture electrique|ssi|cmsi|incendie|domotique|reseau|wifi|fibre|pointeuse|lecteur|serrure|porte|site|immeuble|bureau|commerce|usine)\b/;
   return (marqueursConcrets.test(n) && domainesEtBesoins.test(n)) ||
     (/\b(je veux|je souhaite|j aimerais|nous voulons|nous souhaitons)\b/.test(n) && domainesEtBesoins.test(n)) ||
     (/\b(mon portail|ma porte|mon installation|notre entreprise|mon domicile|ma maison)\b/.test(n) && domainesEtBesoins.test(n));
+}
+
+// Vérifie qu'une réponse correspond bien à l'étape active avant de l'enregistrer.
+function estReponseConformeQualification(session, texte) {
+  const n = normaliserIntentionWhatsApp(texte);
+  if (!n || estOuvertureGeneraleWhatsApp(n)) return false;
+  if (/^(non|non merci|quoi|hein|je ne sais pas|je sais pas|je comprends pas|expliquez|repetez|pardon)$/.test(n)) return false;
+  if (/[?？]/.test(String(texte || "")) && /\b(quel|quelle|quels|quelles|comment|pourquoi|combien|marque|prix|tarif|garantie|compatible|proposez|recommandez)\b/.test(n)) return false;
+  if (estQuestionLibreWhatsApp(n)) return false;
+
+  switch (session.state) {
+    case "SITE_TYPE":
+      return /^[1-9]$/.test(n) && choiceLabel(n, session.service) !== n;
+    case "LOCATION":
+    case "LOCATION_QUOTE":
+      return n.length >= 2 && n.length <= 100 && !/^\d+$/.test(n) &&
+        !/\b(quoi|hein|aucune idee|je ne sais pas|je sais pas)\b/.test(n);
+    case "PROJECT":
+    case "QUOTE":
+    case "ADVISOR":
+      return n.length >= 5 && !/^(oui|non|ok|d accord|merci)$/.test(n);
+    case "QUANTITY":
+      return /\d/.test(n) || /\b(un|une|deux|trois|quatre|cinq|plusieurs|quelques|environ|une seule|plus d une)\b/.test(n);
+    case "DELAY":
+      return /\b(urgent|immediat|aujourd hui|demain|semaine|mois|an|annee|jour|jours|des que possible|pas encore defini|pas defini|plus tard|date|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\b/.test(n) ||
+        /\b(\d+\s*(jour|jours|semaine|semaines|mois|an|ans))\b/.test(n);
+    default:
+      return true;
+  }
 }
 
 async function repondreWhatsAppAvecIA(session, message) {
@@ -700,8 +729,12 @@ async function processMessage(from,name,text,waId=null,type="text"){
  const choixEtapeValide = s.state === "SITE_TYPE" &&
    /^[1-9]\d*$/.test(msg) && choiceLabel(msg, s.service) !== msg;
 
- // Gemini intervient uniquement pour une question concrète liée à un besoin.
- if (!choixMenuValide && !choixEtapeValide && estQuestionLibreWhatsApp(msg)) {
+ // En cours de qualification, toute réponse hors format ou question libre
+ // est transmise à l'IA sans modifier l'étape active ni les champs déjà validés.
+ const reponseQualificationConforme = estReponseConformeQualification(s, msg);
+ if (!choixMenuValide && !choixEtapeValide &&
+     (estQuestionLibreWhatsApp(msg) || !reponseQualificationConforme) &&
+     !["MENU", "DONE"].includes(s.state)) {
    try {
      r = await repondreWhatsAppAvecIA(s, msg);
    } catch (aiError) {
