@@ -697,7 +697,7 @@ function estReponseConformeQualification(session, texte) {
       return /\b(urgent|immediat|aujourd hui|demain|semaine|mois|an|annee|jour|jours|des que possible|pas encore defini|pas defini|plus tard|date|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\b/.test(n) ||
         /\b(\d+\s*(jour|jours|semaine|semaines|mois|an|ans))\b/.test(n);
     default:
-      return true;
+      return false;
   }
 }
 
