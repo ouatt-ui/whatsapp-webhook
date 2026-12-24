@@ -510,6 +510,7 @@ async function loadProspect(phone){
   delay:null,
 
   commercialStatus:x.statut||"Nouveau",
+  aiMode:String(x.assistance_mode||"BOT").toUpperCase()==="IA",
 
   history:m.map(v=>({
     direction:v.direction,
@@ -558,11 +559,22 @@ const s={
   quantity:null,
   delay:null,
   commercialStatus:"Nouveau",
+  aiMode:false,
   history:[],
   createdAt:new Date(),
   updatedAt:new Date()
 };
  sessions.set(phone,s);await upsertProspect(s);return s;
+}
+async function definirModeIA(s, actif) {
+  s.aiMode = Boolean(actif);
+  if (!dbReady || !pool || !s?.phone) return;
+  try { await pool.query("UPDATE prospects SET assistance_mode=? WHERE whatsapp_id=? OR telephone=?", [actif ? "IA" : "BOT", s.phone, s.phone]); }
+  catch (e) { console.error("❌ Impossible de mettre à jour le mode IA :", e.message); throw e; }
+}
+function estDemandeRepriseChatbotWhatsApp(texte) {
+  const n = normaliserIntentionWhatsApp(texte);
+  return new Set(["continuer","continue","reprendre","reprendre le chatbot","continuer avec le chatbot","retour au chatbot","reprendre le parcours","retour au menu","menu","start","0"]).has(n);
 }
 async function addHistory(s,d,text,waId=null,type="text"){
  s.history.push({direction:d,text,at:new Date().toISOString(),type});if(s.history.length>100)s.history=s.history.slice(-100);s.updatedAt=new Date().toISOString();
@@ -691,121 +703,82 @@ function estReponseConformeQualification(session, texte) {
 
 async function repondreWhatsAppAvecIA(session, message) {
   const historique = (session.history || []).slice(-12).map(x => ({
-    sens: x.direction === "entrant" ? "Prospect" : "VisionProtection",
+    sens: x.direction === "entrant" ? "Utilisateur" : "Assistant",
     message: String(x.text || "").slice(0, 1200)
   }));
-  const contexte = {
-    nom: session.name || "Non communiqué",
-    service: session.service || null,
-    etape_qualification: session.state || "MENU",
-    question_de_qualification_en_attente: questionQualificationEnCours(session),
-    type_site: session.siteType || null,
-    localisation: session.location || null,
-    projet: session.project || null,
-    quantite: session.quantity || null,
-    delai: session.delay || null,
-    historique
-  };
   const prompt = `
-Tu es l'agent commercial IA de VisionProtection & Informatique à Abidjan, en Côte d'Ivoire.
-Tu interviens en complément du chatbot WhatsApp lorsque le prospect pose une question libre.
-Services confirmés : vidéosurveillance, contrôle d'accès, alarme intrusion, SSI/CMSI, motorisation de portail, domotique, réseau informatique et demandes de devis.
+Tu es un assistant conversationnel généraliste qui répond aux messages reçus sur WhatsApp.
+Tu n’es ni le chatbot de qualification, ni un expert métier de VisionProtection.
 
-RÈGLES :
-- Réponds en français, naturellement, clairement, avec un ton professionnel et chaleureux.
-- Traite d'abord la dernière question ou l'incompréhension du prospect. Ne considère jamais une question comme une réponse à l'étape de qualification.
-- Si le prospect dit qu'il ne comprend pas, reformule la question précédente avec des mots très simples et un exemple concret.
-- Si le prospect pose une question technique ou commerciale, réponds d'abord clairement, puis reprends naturellement la question de qualification en attente indiquée dans le contexte. Ne repose pas une question déjà renseignée.
-- Si aucune étape de qualification n'est en attente, réponds puis propose le menu ou le choix du service adapté.
-- N'invente jamais de prix, disponibilité, caractéristique technique, fonction IA d'un modèle précis, garantie ou engagement commercial. Pour les caméras avec IA, précise que cela dépend de la référence et des fonctions réellement prises en charge par le modèle.
-- Pour une question sur une centrale (alarme ou incendie) et sa connexion à Internet ou au réseau, ne réponds jamais par un oui général : cela dépend de la marque, de la référence et des interfaces ou modules prévus. Explique cette réserve simplement et demande la marque/référence si elle est nécessaire. Ne présente jamais une connexion Internet comme remplaçant les exigences réglementaires ou la surveillance prévue pour un système de sécurité incendie.
-- Si des détails sont nécessaires, pose au maximum deux questions courtes.
-- Pour un devis ou un prix personnalisé, explique que l'équipe doit confirmer les détails et propose le conseiller.
-- Si tu ne peux pas répondre de façon fiable, dis-le honnêtement et invite le prospect à taper 9 pour parler à un conseiller.
-- Ne prétends jamais qu'un devis, une commande ou une intervention est validé.
-- Réponds uniquement avec le texte à envoyer sur WhatsApp, sans titre ni commentaire technique.
+MISSION :
+- Comprends librement le dernier message, même s’il est bref, mal formulé ou sans point d’interrogation.
+- Réponds directement avec tes connaissances générales et ton raisonnement.
+- Si une réponse dépend d’un modèle, d’une installation, d’une réglementation ou d’un contexte précis, explique ce qui est certain et ce qui doit être vérifié.
+- N’invente jamais les caractéristiques, prix, disponibilités, garanties ou engagements propres à VisionProtection.
+- Ne consulte pas et ne réclame pas l’expertise métier VisionProtection.
+- Si la demande est ambiguë, pose une seule question de clarification à la fois.
+- Réponds en français, naturellement, clairement et avec courtoisie.
+- Ne reprends pas le questionnaire et ne pose pas la prochaine question de qualification.
+- Termine en invitant le prospect à écrire CONTINUER pour reprendre le chatbot, ou à taper 9 pour parler à un conseiller.
+- Ne prétends jamais qu’un conseiller a déjà été contacté ou qu’un transfert a été effectué : le choix 9 ouvre le menu de mise en relation.
+- Réponds uniquement avec le texte destiné à WhatsApp.
 
-CONTEXTE :
-${JSON.stringify(contexte, null, 2)}
+HISTORIQUE RÉCENT :
+${JSON.stringify(historique, null, 2)}
 
-MESSAGE DU PROSPECT :
+DERNIER MESSAGE :
 ${String(message || "").slice(0, 3000)}
 `;
   const result = await callGemini(prompt, { max503Retries: 1 });
   const answer = String(result.text || "").trim();
   if (!answer) throw new Error("Réponse WhatsApp IA vide.");
-  return answer.slice(0, 4000);
+  const invitation = "Pour reprendre le parcours du chatbot, écrivez *CONTINUER*.\\nPour parler à un conseiller, tapez *9*.";
+  return (answer + "\\n\\n" + invitation).slice(0, 4000);
 }
 // ================== FIN AGENT IA WHATSAPP ==================
 
 async function processMessage(from,name,text,waId=null,type="text"){
- const s=await getSession(from,name),msg=String(text||"").trim();await addHistory(s,"entrant",msg,waId,type);
+ const s=await getSession(from,name),msg=String(text||"").trim();
+ await addHistory(s,"entrant",msg,waId,type);
  let r;
- if(isConversationStart(msg)){s.state="MENU";s.service=null;r=mainMenu();await addHistory(s,"sortant",r);return r;}
-
- // Les salutations, marques d'intérêt et messages publicitaires génériques
- // ouvrent directement le menu du chatbot.
- if (estOuvertureGeneraleWhatsApp(msg)) {
-   s.state = "MENU";
-   s.service = null;
-   s.siteType = null;
-   r = mainMenu();
-   await addHistory(s, "sortant", r);
-   return r;
+ if (s.aiMode && estDemandeRepriseChatbotWhatsApp(msg)) {
+   await definirModeIA(s, false);
+   if (s.state === "DONE") s.state = "MENU";
+   const reprise = questionQualificationEnCours(s);
+   r = reprise ? "Très bien 👍 Reprenons votre demande.\\n\\n" + reprise : mainMenu();
+   if (!reprise) { s.state = "MENU"; s.service = null; }
+   await addHistory(s, "sortant", r); return r;
  }
-
- // Une question ou une incompréhension est traitée avant toute validation
- // d'étape : elle ne doit jamais être enregistrée comme une réponse métier.
- if (estQuestionOuClarificationWhatsApp(msg) || estQuestionLibreWhatsApp(msg)) {
-   try {
-     r = await repondreWhatsAppAvecIA(s, msg);
-   } catch (aiError) {
+ if (normaliserIntentionWhatsApp(msg) === "9") {
+   await definirModeIA(s, false); s.state = "MENU"; s.service = null;
+ } else if (isConversationStart(msg)) {
+   await definirModeIA(s, false); s.state = "MENU"; s.service = null;
+   r = mainMenu(); await addHistory(s, "sortant", r); return r;
+ } else if (estOuvertureGeneraleWhatsApp(msg) && !s.aiMode) {
+   s.state = "MENU"; s.service = null; s.siteType = null;
+   r = mainMenu(); await addHistory(s, "sortant", r); return r;
+ }
+ if (s.aiMode) {
+   try { r = await repondreWhatsAppAvecIA(s, msg); }
+   catch (aiError) {
      console.error("⚠️ Agent IA WhatsApp indisponible :", aiError.message);
-     const reprise = questionQualificationEnCours(s);
-     r = "Je souhaite vous apporter une réponse fiable, mais l'assistance IA est momentanément indisponible. 🙏\n\nVous pouvez reformuler votre question ou taper *9* pour parler à un conseiller VisionProtection." +
-       (reprise ? "\n\nPour reprendre votre demande : " + reprise : "");
+     r = "Je rencontre momentanément une difficulté pour répondre. Vous pouvez reformuler votre question.\\n\\nPour reprendre le parcours du chatbot, écrivez *CONTINUER*.\\nPour parler à un conseiller, tapez *9*.";
    }
-   await addHistory(s, "sortant", r);
-   return r;
+   await addHistory(s, "sortant", r); return r;
  }
-
- // Les choix attendus par le parcours restent gérés par le chatbot.
  const choixMenuValide = s.state === "MENU" && Boolean(SERVICES[msg]);
- const choixEtapeValide = s.state === "SITE_TYPE" &&
-   /^[1-9]\d*$/.test(msg) && choiceLabel(msg, s.service) !== msg;
-
- // En cours de qualification, toute réponse hors format ou question libre
- // est transmise à l'IA sans modifier l'étape active ni les champs déjà validés.
+ const choixEtapeValide = s.state === "SITE_TYPE" && /^[1-9]$/.test(msg) && choiceLabel(msg, s.service) !== msg;
  const reponseQualificationConforme = estReponseConformeQualification(s, msg);
- if (!choixMenuValide && !choixEtapeValide &&
-     !reponseQualificationConforme &&
-     !["MENU", "DONE"].includes(s.state)) {
-   try {
-     r = await repondreWhatsAppAvecIA(s, msg);
-   } catch (aiError) {
+ const sortieDuParcours = estQuestionOuClarificationWhatsApp(msg) || estQuestionLibreWhatsApp(msg) || (!choixMenuValide && !choixEtapeValide && !reponseQualificationConforme);
+ if (sortieDuParcours) {
+   await definirModeIA(s, true);
+   try { r = await repondreWhatsAppAvecIA(s, msg); }
+   catch (aiError) {
      console.error("⚠️ Agent IA WhatsApp indisponible :", aiError.message);
-     r = "Je souhaite vous apporter une réponse fiable, mais je n'arrive pas à traiter votre demande pour le moment. 🙏\n\nVous pouvez préciser votre besoin ou taper *9* pour parler à un conseiller VisionProtection.";
+     r = "Je rencontre momentanément une difficulté pour répondre. Vous pouvez reformuler votre question.\\n\\nPour reprendre le parcours du chatbot, écrivez *CONTINUER*.\\nPour parler à un conseiller, tapez *9*.";
    }
-   await addHistory(s, "sortant", r);
-   return r;
+   await addHistory(s, "sortant", r); return r;
  }
-
- // Un choix invalide au menu réaffiche le menu sans appeler Gemini.
- if (s.state === "MENU" && !SERVICES[msg]) {
-   r = `Je n'ai pas reconnu votre choix.\n\n${mainMenu()}`;
-   await addHistory(s, "sortant", r);
-   return r;
- }
-
- // Après clôture, une nouvelle demande non technique revient au menu.
- if (s.state === "DONE" && msg !== "8") {
-   s.state = "MENU";
-   s.service = null;
-   r = mainMenu();
-   await addHistory(s, "sortant", r);
-   return r;
- }
- if (s.state === "DONE" && msg === "8") s.state = "MENU";
  if(s.state==="MENU"){if(!SERVICES[msg])r=`Je n'ai pas reconnu votre choix.\n\n${mainMenu()}`;else{const svc=SERVICES[msg];s.service=svc;
 if(svc==="Vidéosurveillance"){
   const images=[
