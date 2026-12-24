@@ -601,6 +601,30 @@ function normaliserIntentionWhatsApp(texte) {
     .trim();
 }
 
+function estQuestionOuClarificationWhatsApp(texte) {
+  const n = normaliserIntentionWhatsApp(texte);
+  if (!n) return false;
+  if (/^(je ne comprends pas|je comprends pas|je n ai pas compris|j ai pas compris|pas compris|expliquez moi|pouvez vous expliquer|repetez|reformulez|hein|quoi)$/.test(n)) return true;
+  const marqueursQuestion = /\b(est ce que|avez vous|ont elles|ont ils|dites moi|je voudrais savoir|je souhaite savoir|je veux savoir|pouvez vous me dire|quelle est|quels sont|comment fonctionne|fonction|incluse|inclus|compatible|possible|disponible|prix|tarif|combien|pourquoi|comment|quel|quelle|quels|quelles)\b/;
+  const domaines = /\b(camera|cameras|videosurveillance|nvr|dvr|alarme|portail|motorisation|visiophone|interphone|controle acces|badge|empreinte|biometrie|incendie|ssi|cmsi|domotique|reseau|wifi|pointeuse|installation|systeme|ia|intelligence artificielle)\b/;
+  return (marqueursQuestion.test(n) && domaines.test(n)) ||
+    (/[?？]/.test(String(texte || "")) && domaines.test(n));
+}
+
+function questionQualificationEnCours(session) {
+  switch (session?.state) {
+    case "SITE_TYPE": return "Pour quel type de site souhaitez-vous cette installation ?";
+    case "LOCATION": return "Dans quelle ville ou commune se situe le projet ?";
+    case "PROJECT": return "Pouvez-vous décrire simplement votre projet ou votre besoin ?";
+    case "QUANTITY": return "Quelle quantité approximative souhaitez-vous installer ?";
+    case "DELAY": return "Quel délai envisagez-vous pour la réalisation ?";
+    case "QUOTE": return "Pouvez-vous décrire le devis ou les travaux souhaités ?";
+    case "LOCATION_QUOTE": return "Dans quelle ville ou commune se situe le projet ?";
+    case "ADVISOR": return "Pouvez-vous décrire votre besoin pour le conseiller ?";
+    default: return null;
+  }
+}
+
 function estOuvertureGeneraleWhatsApp(texte) {
   const n = normaliserIntentionWhatsApp(texte);
   if (!n) return false;
@@ -673,6 +697,8 @@ async function repondreWhatsAppAvecIA(session, message) {
   const contexte = {
     nom: session.name || "Non communiqué",
     service: session.service || null,
+    etape_qualification: session.state || "MENU",
+    question_de_qualification_en_attente: questionQualificationEnCours(session),
     type_site: session.siteType || null,
     localisation: session.location || null,
     projet: session.project || null,
@@ -687,8 +713,11 @@ Services confirmés : vidéosurveillance, contrôle d'accès, alarme intrusion, 
 
 RÈGLES :
 - Réponds en français, naturellement, clairement, avec un ton professionnel et chaleureux.
-- Réponds à la question en tenant compte de l'historique et du contexte du prospect.
-- N'invente jamais de prix, disponibilité, caractéristique technique, garantie ou engagement commercial.
+- Traite d'abord la dernière question ou l'incompréhension du prospect. Ne considère jamais une question comme une réponse à l'étape de qualification.
+- Si le prospect dit qu'il ne comprend pas, reformule la question précédente avec des mots très simples et un exemple concret.
+- Si le prospect pose une question technique ou commerciale, réponds d'abord clairement, puis reprends naturellement la question de qualification en attente indiquée dans le contexte. Ne repose pas une question déjà renseignée.
+- Si aucune étape de qualification n'est en attente, réponds puis propose le menu ou le choix du service adapté.
+- N'invente jamais de prix, disponibilité, caractéristique technique, fonction IA d'un modèle précis, garantie ou engagement commercial. Pour les caméras avec IA, précise que cela dépend de la référence et des fonctions réellement prises en charge par le modèle.
 - Si des détails sont nécessaires, pose au maximum deux questions courtes.
 - Pour un devis ou un prix personnalisé, explique que l'équipe doit confirmer les détails et propose le conseiller.
 - Si tu ne peux pas répondre de façon fiable, dis-le honnêtement et invite le prospect à taper 9 pour parler à un conseiller.
@@ -720,6 +749,21 @@ async function processMessage(from,name,text,waId=null,type="text"){
    s.service = null;
    s.siteType = null;
    r = mainMenu();
+   await addHistory(s, "sortant", r);
+   return r;
+ }
+
+ // Une question ou une incompréhension est traitée avant toute validation
+ // d'étape : elle ne doit jamais être enregistrée comme une réponse métier.
+ if (estQuestionOuClarificationWhatsApp(msg) || estQuestionLibreWhatsApp(msg)) {
+   try {
+     r = await repondreWhatsAppAvecIA(s, msg);
+   } catch (aiError) {
+     console.error("⚠️ Agent IA WhatsApp indisponible :", aiError.message);
+     const reprise = questionQualificationEnCours(s);
+     r = "Je souhaite vous apporter une réponse fiable, mais l'assistance IA est momentanément indisponible. 🙏\n\nVous pouvez reformuler votre question ou taper *9* pour parler à un conseiller VisionProtection." +
+       (reprise ? "\n\nPour reprendre votre demande : " + reprise : "");
+   }
    await addHistory(s, "sortant", r);
    return r;
  }
