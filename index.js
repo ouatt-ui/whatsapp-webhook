@@ -687,7 +687,7 @@ function estReponseConformeQualification(session, texte) {
     case "LOCATION_QUOTE":
       return n.length >= 2 && n.length <= 100 && n.split(/\s+/).length <= 8 &&
         !/^\d+$/.test(n) &&
-        !/\b(quoi|hein|aucune idee|je ne sais pas|je sais pas|je|nous|vous|peux|peut|peuvent|est|sont|avoir|vouloir|souhaite|souhaiterais|veux|voudrais|comment|pourquoi|quel|quelle|combien|merci|bonjour|ok)\b/.test(n);
+        !/\b(quoi|hein|aucune idee|je ne sais pas|je sais pas|peux|peut|peuvent|avoir|vouloir|souhaite|souhaiterais|veux|voudrais|savoir|installer|connecter|compatible|proposez|recommandez|comment|pourquoi|quel|quelle|combien|merci|bonjour|ok)\b/.test(n);
     case "PROJECT":
     case "QUOTE":
     case "ADVISOR":
