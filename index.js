@@ -605,8 +605,8 @@ function estQuestionOuClarificationWhatsApp(texte) {
   const n = normaliserIntentionWhatsApp(texte);
   if (!n) return false;
   if (/^(je ne comprends pas|je comprends pas|je n ai pas compris|j ai pas compris|pas compris|expliquez moi|pouvez vous expliquer|repetez|reformulez|hein|quoi)$/.test(n)) return true;
-  const marqueursQuestion = /\b(est ce que|avez vous|ont elles|ont ils|dites moi|je voudrais savoir|je souhaite savoir|je veux savoir|pouvez vous me dire|quelle est|quels sont|comment fonctionne|fonction|incluse|inclus|compatible|possible|disponible|prix|tarif|combien|pourquoi|comment|quel|quelle|quels|quelles)\b/;
-  const domaines = /\b(camera|cameras|videosurveillance|nvr|dvr|alarme|portail|motorisation|visiophone|interphone|controle acces|badge|empreinte|biometrie|incendie|ssi|cmsi|domotique|reseau|wifi|pointeuse|installation|systeme|systemes|appareil|appareils|equipement|equipements|materiel|solution|solutions|produit|produits|ia|intelligence artificielle)\b/;
+  const marqueursQuestion = /\\b(est ce que|est il possible|est elle possible|peut on|peut|peuvent|pourrait|pourraient|avez vous|ont elles|ont ils|sont elles|sont ils|dites moi|je voudrais savoir|je souhaite savoir|je veux savoir|pouvez vous me dire|quelle est|quels sont|comment fonctionne|fonction|fonctionner|incluse|inclus|compatible|possible|disponible|connecte|connectee|connectes|connectees|connexion|internet|prix|tarif|combien|pourquoi|comment|quel|quelle|quels|quelles)\\b/;
+  const domaines = /\\b(camera|cameras|videosurveillance|nvr|dvr|alarme|centrale|centrales|portail|motorisation|visiophone|interphone|controle acces|badge|empreinte|biometrie|incendie|ssi|cmsi|domotique|reseau|wifi|pointeuse|installation|systeme|systemes|appareil|appareils|equipement|equipements|materiel|solution|solutions|produit|produits|ia|intelligence artificielle)\\b/;
   return (marqueursQuestion.test(n) && domaines.test(n)) ||
     (/[?？]/.test(String(texte || "")) && domaines.test(n));
 }
@@ -718,6 +718,7 @@ RÈGLES :
 - Si le prospect pose une question technique ou commerciale, réponds d'abord clairement, puis reprends naturellement la question de qualification en attente indiquée dans le contexte. Ne repose pas une question déjà renseignée.
 - Si aucune étape de qualification n'est en attente, réponds puis propose le menu ou le choix du service adapté.
 - N'invente jamais de prix, disponibilité, caractéristique technique, fonction IA d'un modèle précis, garantie ou engagement commercial. Pour les caméras avec IA, précise que cela dépend de la référence et des fonctions réellement prises en charge par le modèle.
+- Pour une question sur une centrale (alarme ou incendie) et sa connexion à Internet ou au réseau, ne réponds jamais par un oui général : cela dépend de la marque, de la référence et des interfaces ou modules prévus. Explique cette réserve simplement et demande la marque/référence si elle est nécessaire. Ne présente jamais une connexion Internet comme remplaçant les exigences réglementaires ou la surveillance prévue pour un système de sécurité incendie.
 - Si des détails sont nécessaires, pose au maximum deux questions courtes.
 - Pour un devis ou un prix personnalisé, explique que l'équipe doit confirmer les détails et propose le conseiller.
 - Si tu ne peux pas répondre de façon fiable, dis-le honnêtement et invite le prospect à taper 9 pour parler à un conseiller.
