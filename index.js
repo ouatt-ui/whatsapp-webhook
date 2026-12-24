@@ -617,6 +617,8 @@ function estQuestionOuClarificationWhatsApp(texte) {
   const n = normaliserIntentionWhatsApp(texte);
   if (!n) return false;
   if (/^(je ne comprends pas|je comprends pas|je n ai pas compris|j ai pas compris|pas compris|expliquez moi|pouvez vous expliquer|repetez|reformulez|hein|quoi)$/.test(n)) return true;
+  // Toute demande interrogative ou de disponibilité interrompt la qualification, quel que soit le service.
+  if (/\b(quand|a quelle heure|quel jour|quelle date|ou|pourquoi|comment|combien|pouvez vous|vous pouvez|pourriez vous|est ce que|avez vous|serait il possible|est il possible|disponible|disponibilite|passer|venir|rendez vous|visite technique)\b/.test(n)) return true;
   const marqueursQuestion = /\b(est ce que|est il possible|est elle possible|peut on|peut|peuvent|pourrait|pourraient|avez vous|ont elles|ont ils|sont elles|sont ils|dites moi|je voudrais savoir|je souhaite savoir|je veux savoir|pouvez vous me dire|quelle est|quels sont|comment fonctionne|fonction|fonctionner|incluse|inclus|compatible|possible|disponible|connecte|connectee|connectes|connectees|connexion|internet|prix|tarif|combien|pourquoi|comment|quel|quelle|quels|quelles)\b/;
   const domaines = /\b(camera|cameras|videosurveillance|nvr|dvr|alarme|centrale|centrales|portail|motorisation|visiophone|interphone|controle acces|badge|empreinte|biometrie|incendie|ssi|cmsi|domotique|reseau|wifi|pointeuse|installation|systeme|systemes|appareil|appareils|equipement|equipements|materiel|solution|solutions|produit|produits|ia|intelligence artificielle)\b/;
   return (marqueursQuestion.test(n) && domaines.test(n)) ||
@@ -676,6 +678,8 @@ function estQuestionLibreWhatsApp(texte) {
 function estReponseConformeQualification(session, texte) {
   const n = normaliserIntentionWhatsApp(texte);
   if (!n || estOuvertureGeneraleWhatsApp(n)) return false;
+  // Une question du prospect n’est jamais une réponse à une étape de qualification.
+  if (/\b(quand|a quelle heure|quel jour|quelle date|ou|pourquoi|comment|combien|pouvez vous|vous pouvez|pourriez vous|est ce que|avez vous|serait il possible|est il possible|disponible|disponibilite|passer|venir|rendez vous|visite technique)\b/.test(n)) return false;
   if (/^(non|non merci|quoi|hein|je ne sais pas|je sais pas|je comprends pas|expliquez|repetez|pardon)$/.test(n)) return false;
   if ((/[?？]/.test(String(texte || "")) || /^(quel|quelle|quels|quelles|comment|pourquoi|combien|est ce que|pouvez vous|avez vous)\b/.test(n)) &&
       /\b(quel|quelle|quels|quelles|comment|pourquoi|combien|marque|prix|tarif|garantie|compatible|proposez|recommandez|moteur|portail|camera|alarme|controle d acces|visiophone|incendie|domotique|reseau)\b/.test(n)) return false;
