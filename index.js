@@ -605,8 +605,8 @@ function estQuestionOuClarificationWhatsApp(texte) {
   const n = normaliserIntentionWhatsApp(texte);
   if (!n) return false;
   if (/^(je ne comprends pas|je comprends pas|je n ai pas compris|j ai pas compris|pas compris|expliquez moi|pouvez vous expliquer|repetez|reformulez|hein|quoi)$/.test(n)) return true;
-  const marqueursQuestion = /\\b(est ce que|est il possible|est elle possible|peut on|peut|peuvent|pourrait|pourraient|avez vous|ont elles|ont ils|sont elles|sont ils|dites moi|je voudrais savoir|je souhaite savoir|je veux savoir|pouvez vous me dire|quelle est|quels sont|comment fonctionne|fonction|fonctionner|incluse|inclus|compatible|possible|disponible|connecte|connectee|connectes|connectees|connexion|internet|prix|tarif|combien|pourquoi|comment|quel|quelle|quels|quelles)\\b/;
-  const domaines = /\\b(camera|cameras|videosurveillance|nvr|dvr|alarme|centrale|centrales|portail|motorisation|visiophone|interphone|controle acces|badge|empreinte|biometrie|incendie|ssi|cmsi|domotique|reseau|wifi|pointeuse|installation|systeme|systemes|appareil|appareils|equipement|equipements|materiel|solution|solutions|produit|produits|ia|intelligence artificielle)\\b/;
+  const marqueursQuestion = /\b(est ce que|est il possible|est elle possible|peut on|peut|peuvent|pourrait|pourraient|avez vous|ont elles|ont ils|sont elles|sont ils|dites moi|je voudrais savoir|je souhaite savoir|je veux savoir|pouvez vous me dire|quelle est|quels sont|comment fonctionne|fonction|fonctionner|incluse|inclus|compatible|possible|disponible|connecte|connectee|connectes|connectees|connexion|internet|prix|tarif|combien|pourquoi|comment|quel|quelle|quels|quelles)\b/;
+  const domaines = /\b(camera|cameras|videosurveillance|nvr|dvr|alarme|centrale|centrales|portail|motorisation|visiophone|interphone|controle acces|badge|empreinte|biometrie|incendie|ssi|cmsi|domotique|reseau|wifi|pointeuse|installation|systeme|systemes|appareil|appareils|equipement|equipements|materiel|solution|solutions|produit|produits|ia|intelligence artificielle)\b/;
   return (marqueursQuestion.test(n) && domaines.test(n)) ||
     (/[?？]/.test(String(texte || "")) && domaines.test(n));
 }
