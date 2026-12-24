@@ -685,8 +685,9 @@ function estReponseConformeQualification(session, texte) {
       return /^[1-9]$/.test(n) && choiceLabel(n, session.service) !== n;
     case "LOCATION":
     case "LOCATION_QUOTE":
-      return n.length >= 2 && n.length <= 100 && !/^\d+$/.test(n) &&
-        !/\b(quoi|hein|aucune idee|je ne sais pas|je sais pas)\b/.test(n);
+      return n.length >= 2 && n.length <= 100 && n.split(/\s+/).length <= 8 &&
+        !/^\d+$/.test(n) &&
+        !/\b(quoi|hein|aucune idee|je ne sais pas|je sais pas|je|nous|vous|peux|peut|peuvent|est|sont|avoir|vouloir|souhaite|souhaiterais|veux|voudrais|comment|pourquoi|quel|quelle|combien|merci|bonjour|ok)\b/.test(n);
     case "PROJECT":
     case "QUOTE":
     case "ADVISOR":
@@ -769,7 +770,7 @@ async function processMessage(from,name,text,waId=null,type="text"){
  const choixMenuValide = s.state === "MENU" && Boolean(SERVICES[msg]);
  const choixEtapeValide = s.state === "SITE_TYPE" && /^[1-9]$/.test(msg) && choiceLabel(msg, s.service) !== msg;
  const reponseQualificationConforme = estReponseConformeQualification(s, msg);
- const sortieDuParcours = estQuestionOuClarificationWhatsApp(msg) || estQuestionLibreWhatsApp(msg) || (!choixMenuValide && !choixEtapeValide && !reponseQualificationConforme);
+ const sortieDuParcours = /[?？]/.test(msg) || estQuestionOuClarificationWhatsApp(msg) || estQuestionLibreWhatsApp(msg) || (!choixMenuValide && !choixEtapeValide && !reponseQualificationConforme);
  if (sortieDuParcours) {
    await definirModeIA(s, true);
    try { r = await repondreWhatsAppAvecIA(s, msg); }
