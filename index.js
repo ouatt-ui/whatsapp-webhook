@@ -719,7 +719,7 @@ MISSION :
 - Si la demande est ambiguë, pose une seule question de clarification à la fois.
 - Réponds en français, naturellement, clairement et avec courtoisie.
 - Ne reprends pas le questionnaire et ne pose pas la prochaine question de qualification.
-- Termine en invitant le prospect à écrire CONTINUER pour reprendre le chatbot, ou à taper 9 pour parler à un conseiller.
+- Ne rédige pas toi-même l’invitation finale : elle sera ajoutée automatiquement après ta réponse.
 - Ne prétends jamais qu’un conseiller a déjà été contacté ou qu’un transfert a été effectué : le choix 9 ouvre le menu de mise en relation.
 - Réponds uniquement avec le texte destiné à WhatsApp.
 
@@ -732,8 +732,8 @@ ${String(message || "").slice(0, 3000)}
   const result = await callGemini(prompt, { max503Retries: 1 });
   const answer = String(result.text || "").trim();
   if (!answer) throw new Error("Réponse WhatsApp IA vide.");
-  const invitation = "Pour reprendre le parcours du chatbot, écrivez *CONTINUER*.\\nPour parler à un conseiller, tapez *9*.";
-  return (answer + "\\n\\n" + invitation).slice(0, 4000);
+  const invitation = "Pour reprendre le parcours du chatbot, écrivez *CONTINUER*.\nPour parler à un conseiller, tapez *9*.";
+  return (answer + "\n\n" + invitation).slice(0, 4000);
 }
 // ================== FIN AGENT IA WHATSAPP ==================
 
@@ -745,7 +745,7 @@ async function processMessage(from,name,text,waId=null,type="text"){
    await definirModeIA(s, false);
    if (s.state === "DONE") s.state = "MENU";
    const reprise = questionQualificationEnCours(s);
-   r = reprise ? "Très bien 👍 Reprenons votre demande.\\n\\n" + reprise : mainMenu();
+   r = reprise ? "Très bien 👍 Reprenons votre demande.\n\n" + reprise : mainMenu();
    if (!reprise) { s.state = "MENU"; s.service = null; }
    await addHistory(s, "sortant", r); return r;
  }
@@ -762,7 +762,7 @@ async function processMessage(from,name,text,waId=null,type="text"){
    try { r = await repondreWhatsAppAvecIA(s, msg); }
    catch (aiError) {
      console.error("⚠️ Agent IA WhatsApp indisponible :", aiError.message);
-     r = "Je rencontre momentanément une difficulté pour répondre. Vous pouvez reformuler votre question.\\n\\nPour reprendre le parcours du chatbot, écrivez *CONTINUER*.\\nPour parler à un conseiller, tapez *9*.";
+     r = "Je rencontre momentanément une difficulté pour répondre. Vous pouvez reformuler votre question.\n\nPour reprendre le parcours du chatbot, écrivez *CONTINUER*.\nPour parler à un conseiller, tapez *9*.";
    }
    await addHistory(s, "sortant", r); return r;
  }
@@ -775,7 +775,7 @@ async function processMessage(from,name,text,waId=null,type="text"){
    try { r = await repondreWhatsAppAvecIA(s, msg); }
    catch (aiError) {
      console.error("⚠️ Agent IA WhatsApp indisponible :", aiError.message);
-     r = "Je rencontre momentanément une difficulté pour répondre. Vous pouvez reformuler votre question.\\n\\nPour reprendre le parcours du chatbot, écrivez *CONTINUER*.\\nPour parler à un conseiller, tapez *9*.";
+     r = "Je rencontre momentanément une difficulté pour répondre. Vous pouvez reformuler votre question.\n\nPour reprendre le parcours du chatbot, écrivez *CONTINUER*.\nPour parler à un conseiller, tapez *9*.";
    }
    await addHistory(s, "sortant", r); return r;
  }
