@@ -78,7 +78,7 @@ function getGeminiModelsV221(){
 
 async function callGemini(prompt, options = {}) {
   const max503Retries = Number.isInteger(options.max503Retries) ? options.max503Retries : 1;
-  const models=getGeminiModelsV221();
+  const models = getGeminiModelsV221();
 
   if (!gemini) {
     geminiHealth = {
@@ -90,45 +90,96 @@ async function callGemini(prompt, options = {}) {
     throw new Error("Client Gemini non initialisé.");
   }
 
-  const candidates=[models.primary, models.fallback].filter(Boolean);
-  let lastError=null;
+  const candidates = [models.primary, models.fallback].filter(Boolean);
+  let lastError = null;
+  let lastErrorType = "UNAVAILABLE";
+  const failures = [];
 
-  for(const model of candidates){
+  for (let modelIndex = 0; modelIndex < candidates.length; modelIndex++) {
+    const model = candidates[modelIndex];
+
     for (let attempt = 0; attempt <= max503Retries; attempt++) {
       try {
-        console.log(`🤖 Appel Gemini V2.2.1 modèle=${model} (tentative ${attempt + 1}/${max503Retries + 1})...`);
-        const response = await gemini.models.generateContent({model,contents:prompt});
-        geminiHealth = {...geminiHealth,available:true,lastCheck:new Date().toISOString(),reason:null,model};
-        console.log(`✅ Gemini a répondu avec ${model}.`);
-        return {text: response.text || "",model,ai_available:true,fallback:model!==models.primary};
+        console.log(`🤖 Appel Gemini modèle=${model} (tentative ${attempt + 1}/${max503Retries + 1})...`);
+        const response = await gemini.models.generateContent({ model, contents: prompt });
+        geminiHealth = {
+          ...geminiHealth,
+          available: true,
+          lastCheck: new Date().toISOString(),
+          reason: null,
+          model,
+          lastSuccessfulModel: model,
+          fallbackUsed: model !== models.primary
+        };
+        console.log(`✅ Gemini a répondu avec ${model}${model !== models.primary ? " (secours)" : ""}.`);
+        return {
+          text: response.text || "",
+          model,
+          ai_available: true,
+          fallback: model !== models.primary
+        };
       } catch (error) {
-        lastError=error;
-        const type = classifyGeminiError(error);
+        lastError = error;
+        lastErrorType = classifyGeminiError(error);
         const message = error?.message || String(error);
-        console.error(`❌ ERREUR GEMINI ${model}:`, message);
-        geminiHealth = {...geminiHealth,available:false,lastCheck:new Date().toISOString(),reason:type,model};
+        failures.push({ model, type: lastErrorType, message: String(message).slice(0, 350) });
+        console.error(`❌ ERREUR GEMINI ${model} [${lastErrorType}]:`, message);
 
-        if (type === "QUOTA") {
-          throw new Error("QUOTA GEMINI ATTEINT. La qualification IA est temporairement indisponible.");
+        geminiHealth = {
+          ...geminiHealth,
+          available: false,
+          lastCheck: new Date().toISOString(),
+          reason: lastErrorType,
+          model,
+          fallbackUsed: false
+        };
+
+        // Une limite de quota sur le modèle principal ne doit pas empêcher
+        // l'essai du modèle secondaire : les quotas peuvent différer selon le modèle.
+        if (lastErrorType === "QUOTA") {
+          console.warn(`⚠️ Quota atteint sur ${model}. ${modelIndex < candidates.length - 1 ? "Essai du modèle secondaire." : "Aucun autre modèle configuré."}`);
+          break;
         }
-        if (type === "UNAVAILABLE" && attempt < max503Retries) {
+
+        // Une erreur d'authentification concerne généralement la clé/projet entier :
+        // changer de modèle ne la résoudra pas.
+        if (lastErrorType === "AUTH") {
+          geminiHealth = { ...geminiHealth, available: false, reason: "AUTH" };
+          throw error;
+        }
+
+        if (lastErrorType === "UNAVAILABLE" && attempt < max503Retries) {
           console.log("⏳ Gemini temporairement indisponible. Nouvelle tentative dans 3 secondes...");
           await sleep(3000);
           continue;
         }
-        if (type === "UNAVAILABLE") {
-          if(model!==models.primary) break;
-          console.log(`⚠️ ${models.primary} indisponible après retries. Tentative du modèle de secours: ${models.fallback||'aucun'}.`);
-          break;
-        }
-        throw error;
+
+        // Pour une erreur propre à un modèle (nom non disponible, méthode refusée, etc.),
+        // passer au modèle secondaire s'il est configuré.
+        break;
       }
     }
   }
 
-  const detail=lastError?.message||String(lastError||'Gemini indisponible');
-  const err=new Error(`GEMINI TEMPORAIREMENT INDISPONIBLE. Modèles testés: ${candidates.join(', ')}. ${detail.slice(0,400)}`);
-  err.geminiType='UNAVAILABLE';
+  const finalType = failures.length && failures.every(x => x.type === "QUOTA")
+    ? "QUOTA"
+    : lastErrorType;
+  const details = failures.map(x => `${x.model} [${x.type}]: ${x.message}`).join(" | ");
+  const err = new Error(
+    finalType === "QUOTA"
+      ? `QUOTA GEMINI ATTEINT SUR LES MODÈLES TESTÉS (${candidates.join(", ")}). ${details.slice(0, 700)}`
+      : `GEMINI INDISPONIBLE. Modèles testés : ${candidates.join(", ")}. ${details.slice(0, 700)}`
+  );
+  err.geminiType = finalType;
+  geminiHealth = {
+    ...geminiHealth,
+    available: false,
+    lastCheck: new Date().toISOString(),
+    reason: finalType,
+    model: candidates[candidates.length - 1] || models.primary,
+    fallbackUsed: false,
+    lastErrors: failures
+  };
   throw err;
 }
 
@@ -2151,7 +2202,11 @@ app.get("/robot/status", (req, res) => {
     ai_available: geminiHealth.available,
     last_check: geminiHealth.lastCheck,
     reason: geminiHealth.reason,
-    fallback_available: true,
+    fallback_available: Boolean(getGeminiModelsV221().fallback),
+    fallback_configured: Boolean(getGeminiModelsV221().fallback),
+    fallback_model: getGeminiModelsV221().fallback || null,
+    fallback_used: Boolean(geminiHealth.fallbackUsed),
+    last_successful_model: geminiHealth.lastSuccessfulModel || null,
     generated_at: new Date().toISOString()
   });
 });
