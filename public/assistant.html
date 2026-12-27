@@ -206,6 +206,22 @@ main{padding:24px 28px;min-width:0}.workspace-panel{display:none!important}.work
 .wa-messages{flex:1;min-height:220px;max-height:55vh;overflow:auto;padding:14px;background:#f5f7fb}.wa-bubble{padding:10px 12px;border-radius:12px;margin:8px 0;max-width:88%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;font-size:14px}.wa-in{background:#fff;border:1px solid #e1e6ee;margin-right:auto}.wa-out{background:#d9fdd3;margin-left:auto}.wa-time{font-size:10px;color:#667085;margin-top:5px;text-align:right}.wa-controls{padding:12px;border-top:1px solid #edf0f5;display:grid;gap:9px}.wa-controls textarea{width:100%;resize:vertical;border:1px solid #ccd4df;border-radius:8px;padding:11px;font:inherit}.wa-mode-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.wa-mode-row button{width:auto;background:#fff2cc;color:#8a5a00}.wa-mode-row button.bot-on{background:#e7f7ee;color:#087443}
 @media(max-width:700px){.wa-layout{grid-template-columns:1fr;min-height:0}.wa-list-pane{max-height:270px;overflow:auto}.wa-chat-pane{min-height:60vh}.wa-messages{max-height:none;min-height:220px}.wa-controls button{width:100%}}
 
+
+.workspace-panel[data-workspace="prospects"],.workspace-panel[data-workspace="prospects"] > .panel,#prospects{min-width:0;max-width:100%}
+.workspace-panel[data-workspace="prospects"] > .panel{overflow:hidden}
+.workspace-panel[data-workspace="prospects"] > .panel > div:first-of-type{grid-template-columns:minmax(220px,2fr) minmax(150px,1fr) minmax(150px,1fr)!important}
+#prospects{overflow-x:auto;overscroll-behavior-x:contain}
+#prospects .prospect-table-scroll{width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;border:1px solid #e2e7ef;border-radius:9px}
+#prospects .prospect-table-scroll table{min-width:850px}
+#prospects .prospect-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+#prospects .prospect-toolbar button{width:auto;margin-top:0}
+@media(max-width:760px){.workspace-panel[data-workspace="prospects"] > .panel > div:first-of-type{grid-template-columns:minmax(0,1fr)!important}#prospects .prospect-toolbar button{flex:1 1 145px}}
+#prospectModal{align-items:flex-start;padding:16px}
+#prospectModal .modal-box{max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+#prospectModal .modal-header{position:sticky;top:0;z-index:5}
+#prospectModal .modal-actions{position:sticky;bottom:0;z-index:5;background:#fff;border-top:1px solid #e7edf4;padding-top:12px}
+@media(max-width:600px){#prospectModal{padding:8px}#prospectModal .modal-box{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px)}}
+
 </style>
 </head>
 <body>
@@ -1028,9 +1044,9 @@ function afficherProspects(liste) {
  const container=document.getElementById("prospects");
  if(!liste.length){container.innerHTML="<p>Aucun prospect correspondant.</p>";return;}
  let h="<div style='display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap'><strong style='margin-right:auto'>"+liste.length+" prospect(s)</strong><button class='secondary' style='width:auto' onclick='selectionnerTousV23(true)'>☑️ Tout sélectionner</button><button class='secondary' style='width:auto' onclick='selectionnerTousV23(false)'>⬜ Désélectionner</button><button class='primary' style='width:auto' onclick='sauvegarderSelectionV23()'>💾 Sauvegarder</button><button class='secondary' style='width:auto' onclick='supprimerSelectionV23()'>🗑️ Supprimer</button><button class='secondary' style='width:auto' onclick='resetZoneV23()'>🧹 Réinitialiser</button></div>";
- h+="<table><thead><tr><th></th><th>Nom</th><th>Téléphone</th><th>Entreprise</th><th>Service</th><th>Ville</th><th>Statut</th></tr></thead><tbody>";
+ h+="<div class='prospect-table-scroll'><table><thead><tr><th></th><th>Nom</th><th>Téléphone</th><th>Entreprise</th><th>Service</th><th>Ville</th><th>Statut</th></tr></thead><tbody>";
  liste.slice(0,100).forEach(p=>{h+="<tr style='cursor:pointer' onclick='ouvrirProspect("+Number(p.id)+")'><td onclick='event.stopPropagation()'><input type='checkbox' class='prospect-select-v23' value='"+Number(p.id)+"'></td><td>"+escapeHtml(p.nom||"—")+"</td><td>"+escapeHtml(p.telephone||p.whatsapp_id||"—")+"</td><td>"+escapeHtml(p.entreprise||"—")+"</td><td>"+escapeHtml(p.service||"Non défini")+"</td><td>"+escapeHtml(p.ville||"—")+"</td><td><span class='status'>"+escapeHtml(p.statut||"Nouveau")+"</span></td></tr>";});
- h+="</tbody></table>";container.innerHTML=h;
+ h+="</tbody></table></div>";container.innerHTML=h;
 }
 function idsSelectionnesV23(){return [...document.querySelectorAll('.prospect-select-v23:checked')].map(x=>Number(x.value)).filter(Boolean);}
 function selectionnerTousV23(v){document.querySelectorAll('.prospect-select-v23').forEach(x=>x.checked=v);}
@@ -2805,6 +2821,8 @@ verifierBackendV202().then(()=>{chargerOpportunitesWebV20();chargerEtatWebSearch
 </script>
 <script>
 function showWorkspace(name){
+  const prospectModal=document.getElementById('prospectModal');
+  if(prospectModal && prospectModal.classList.contains('show')) fermerProspect();
   document.querySelectorAll('.workspace-panel').forEach(function(el){el.classList.toggle('active',el.dataset.workspace===name);});
   document.querySelectorAll('aside .workspace-nav').forEach(function(btn){btn.classList.toggle('active',btn.dataset.workspace===name);});
   window.scrollTo({top:0,behavior:'smooth'});
