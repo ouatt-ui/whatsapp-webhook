@@ -495,7 +495,14 @@ main{padding:24px 28px;min-width:0}.workspace-panel{display:none!important}.work
 <option value="Perdu">Perdu</option>
     </select>
 
+    <select id="intentFilter" onchange="filterProspects()" style="padding:11px;border:1px solid #ccd4df;border-radius:8px;">
+      <option value="">Toutes les intentions</option>
+      <option value="1">🎯 Projets à concrétiser uniquement</option>
+      <option value="0">Autres prospects</option>
+    </select>
+
   </div>
+  <div style="font-size:13px;color:#667085;margin:-5px 0 12px">🎯 = demande concrète de devis, d'installation, d'achat ou de visite technique.</div>
 
   <div id="prospects">
     Chargement...
@@ -1009,6 +1016,8 @@ function filterProspects() {
     .getElementById("statusFilter")
     .value;
 
+  const intent = document.getElementById("intentFilter")?.value ?? "";
+
   const filtered = prospects.filter(p => {
 
     const texte = [
@@ -1033,7 +1042,10 @@ function filterProspects() {
     const statutOK =
       !status || (p.statut || "") === status;
 
-    return rechercheOK && serviceOK && statutOK;
+    const aIntention = Number(p.intention_concrete || 0) === 1 || p.intention_concrete === true;
+    const intentionOK = !intent || (intent === "1" ? aIntention : !aIntention);
+
+    return rechercheOK && serviceOK && statutOK && intentionOK;
   });
 
   afficherProspects(filtered);
@@ -1045,7 +1057,7 @@ function afficherProspects(liste) {
  if(!liste.length){container.innerHTML="<p>Aucun prospect correspondant.</p>";return;}
  let h="<div style='display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap'><strong style='margin-right:auto'>"+liste.length+" prospect(s)</strong><button class='secondary' style='width:auto' onclick='selectionnerTousV23(true)'>☑️ Tout sélectionner</button><button class='secondary' style='width:auto' onclick='selectionnerTousV23(false)'>⬜ Désélectionner</button><button class='primary' style='width:auto' onclick='sauvegarderSelectionV23()'>💾 Sauvegarder</button><button class='secondary' style='width:auto' onclick='supprimerSelectionV23()'>🗑️ Supprimer</button><button class='secondary' style='width:auto' onclick='resetZoneV23()'>🧹 Réinitialiser</button></div>";
  h+="<div class='prospect-table-scroll'><table><thead><tr><th></th><th>Nom</th><th>Téléphone</th><th>Entreprise</th><th>Service</th><th>Ville</th><th>Statut</th></tr></thead><tbody>";
- liste.slice(0,100).forEach(p=>{h+="<tr style='cursor:pointer' onclick='ouvrirProspect("+Number(p.id)+")'><td onclick='event.stopPropagation()'><input type='checkbox' class='prospect-select-v23' value='"+Number(p.id)+"'></td><td>"+escapeHtml(p.nom||"—")+"</td><td>"+escapeHtml(p.telephone||p.whatsapp_id||"—")+"</td><td>"+escapeHtml(p.entreprise||"—")+"</td><td>"+escapeHtml(p.service||"Non défini")+"</td><td>"+escapeHtml(p.ville||"—")+"</td><td><span class='status'>"+escapeHtml(p.statut||"Nouveau")+"</span></td></tr>";});
+ liste.slice(0,100).forEach(p=>{const chaud=Number(p.intention_concrete||0)===1||p.intention_concrete===true;const marqueur=chaud?"<span title='Projet à concrétiser — "+escapeHtml(p.intention_reason||"Intention commerciale détectée")+"' aria-label='Projet à concrétiser' style='margin-right:7px;font-size:17px;cursor:help'>🎯</span>":"";h+="<tr style='cursor:pointer' onclick='ouvrirProspect("+Number(p.id)+")'><td onclick='event.stopPropagation()'><input type='checkbox' class='prospect-select-v23' value='"+Number(p.id)+"'></td><td>"+marqueur+escapeHtml(p.nom||"—")+"</td><td>"+escapeHtml(p.telephone||p.whatsapp_id||"—")+"</td><td>"+escapeHtml(p.entreprise||"—")+"</td><td>"+escapeHtml(p.service||"Non défini")+"</td><td>"+escapeHtml(p.ville||"—")+"</td><td><span class='status'>"+escapeHtml(p.statut||"Nouveau")+"</span></td></tr>";});
  h+="</tbody></table></div>";container.innerHTML=h;
 }
 function idsSelectionnesV23(){return [...document.querySelectorAll('.prospect-select-v23:checked')].map(x=>Number(x.value)).filter(Boolean);}
