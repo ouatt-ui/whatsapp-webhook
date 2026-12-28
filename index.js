@@ -364,6 +364,9 @@ await pool.query(`
   await ensureColumn('prospects','archived_at','TIMESTAMP NULL');
   await ensureColumn('prospects','archive_reason','VARCHAR(100) NULL');
   await ensureColumn('prospects','assistance_mode',"VARCHAR(20) NOT NULL DEFAULT 'BOT'");
+  await ensureColumn('prospects','intention_concrete',"TINYINT(1) NOT NULL DEFAULT 0");
+  await ensureColumn('prospects','intention_reason','VARCHAR(180) NULL');
+  await ensureColumn('prospects','intention_detected_at','TIMESTAMP NULL');
   await pool.query(`CREATE TABLE IF NOT EXISTS prospects_historique(
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     prospect_id INT NOT NULL,
@@ -384,6 +387,17 @@ await pool.query(`
    INDEX idx_messages_whatsapp_id(whatsapp_message_id),
    CONSTRAINT fk_messages_prospect FOREIGN KEY(prospect_id) REFERENCES prospects(id) ON DELETE SET NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  // Backfill non destructif des intentions présentes dans les messages entrants.
+  const [messagesExistants] = await pool.query(`
+    SELECT p.id AS prospect_id, m.message FROM prospects p
+    INNER JOIN messages m ON m.prospect_id = p.id
+    WHERE m.direction = 'entrant' AND COALESCE(p.intention_concrete,0)=0
+      AND COALESCE(p.archive_status,'ACTIF')='ACTIF' ORDER BY m.id ASC
+  `);
+  for (const row of messagesExistants) {
+    const intention = classerIntentionCommercialeWhatsApp(row.message);
+    if (intention.detected) await pool.query("UPDATE prospects SET intention_concrete=1,intention_reason=?,intention_detected_at=COALESCE(intention_detected_at,CURRENT_TIMESTAMP) WHERE id=? AND COALESCE(intention_concrete,0)=0",[intention.reason,row.prospect_id]);
+  }
   await pool.query(`CREATE TABLE IF NOT EXISTS notes_commerciales(
    id INT AUTO_INCREMENT PRIMARY KEY, prospect_id INT NOT NULL, note TEXT NOT NULL,
    auteur VARCHAR(100) DEFAULT 'Commercial', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -493,35 +507,17 @@ async function upsertProspect(s){
 
     await pool.query(
       `INSERT INTO prospects(
-        whatsapp_id,
-        nom,
-        telephone,
-        ville,
-        service,
-        besoin,
-        statut,
-        etat_conversation
-      )
-      VALUES(?,?,?,?,?,?,?,?)
-
+        whatsapp_id,nom,telephone,ville,service,besoin,statut,etat_conversation,
+        intention_concrete,intention_reason,intention_detected_at
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
       ON DUPLICATE KEY UPDATE
-        nom=VALUES(nom),
-        telephone=VALUES(telephone),
-        ville=VALUES(ville),
-        service=VALUES(service),
-        besoin=VALUES(besoin),
-        etat_conversation=VALUES(etat_conversation),
+        nom=VALUES(nom),telephone=VALUES(telephone),ville=VALUES(ville),
+        service=VALUES(service),besoin=VALUES(besoin),etat_conversation=VALUES(etat_conversation),
+        intention_reason=IF(VALUES(intention_concrete)=1 AND COALESCE(intention_concrete,0)=0,VALUES(intention_reason),intention_reason),
+        intention_detected_at=IF(VALUES(intention_concrete)=1 AND COALESCE(intention_concrete,0)=0,CURRENT_TIMESTAMP,intention_detected_at),
+        intention_concrete=GREATEST(COALESCE(intention_concrete,0),VALUES(intention_concrete)),
         updated_at=CURRENT_TIMESTAMP`,
-      [
-        s.phone,
-        s.name||null,
-        s.phone,
-        s.location||null,
-        s.service||null,
-        s.project||null,
-        "Nouveau",
-        etatConversation
-      ]
+      [s.phone,s.name||null,s.phone,s.location||null,s.service||null,s.project||null,"Nouveau",etatConversation,s.intentionConcrete?1:0,s.intentionReason||null,s.intentionConcrete?new Date():null]
     );
 
     return await getProspectId(s.phone);
@@ -561,6 +557,8 @@ async function loadProspect(phone){
   delay:null,
 
   commercialStatus:x.statut||"Nouveau",
+  intentionConcrete:Number(x.intention_concrete||0)===1,
+  intentionReason:x.intention_reason||null,
   aiMode:String(x.assistance_mode||"BOT").toUpperCase()==="IA",
 
   history:m.map(v=>({
@@ -610,6 +608,8 @@ const s={
   quantity:null,
   delay:null,
   commercialStatus:"Nouveau",
+  intentionConcrete:false,
+  intentionReason:null,
   aiMode:false,
   history:[],
   createdAt:new Date(),
@@ -629,6 +629,7 @@ function estDemandeRepriseChatbotWhatsApp(texte) {
 }
 async function addHistory(s,d,text,waId=null,type="text"){
  s.history.push({direction:d,text,at:new Date().toISOString(),type});if(s.history.length>100)s.history=s.history.slice(-100);s.updatedAt=new Date().toISOString();
+ if(d==="entrant" && !s.intentionConcrete){const intention=classerIntentionCommercialeWhatsApp(text);if(intention.detected){s.intentionConcrete=true;s.intentionReason=intention.reason;console.log("🎯 Intention commerciale concrète détectée :",s.phone,intention.reason);}}
  await saveMessage(s,d,text,waId,type);await upsertProspect(s);
 }
 function mainMenu(){return`Bonjour 👋 Bienvenue chez VisionProtection & Informatique.
@@ -664,6 +665,21 @@ function normaliserIntentionWhatsApp(texte) {
     .trim();
 }
 
+// Détection prudente d'une intention commerciale concrète à partir des messages du prospect uniquement.
+function classerIntentionCommercialeWhatsApp(texte) {
+  const n = normaliserIntentionWhatsApp(texte);
+  if (!n) return { detected: false, reason: null };
+  const signaux = [
+    { pattern: /\b(devis|proposition de prix|offre de prix|chiffrage|estimation de prix|faire un devis|etablir un devis)\b/, reason: "Demande de devis ou de proposition de prix" },
+    { pattern: /\b(visite technique|visite sur place|passer sur place|venir sur place|faire une etude sur place|rendez vous|prendre rendez vous|programmer une visite|faire passer un technicien)\b/, reason: "Demande de visite technique ou de rendez-vous" },
+    { pattern: /\b(commander|passer commande|je commande|acheter|je veux acheter|je souhaite acheter|pret a acheter|pret a commander)\b/, reason: "Volonté explicite d'achat ou de commande" },
+    { pattern: /\b(je veux installer|je souhaite installer|je voudrais installer|nous voulons installer|nous souhaitons installer|je veux faire installer|je souhaite faire installer|je veux equiper|je souhaite equiper|nous voulons equiper|nous souhaitons equiper)\b/, reason: "Volonté explicite d'installation ou d'équipement" },
+    { pattern: /\b(faites moi une proposition de prix|faites moi un devis|envoyez moi un devis|envoyer un devis|proposez moi un prix|combien pour realiser|quand pouvez vous intervenir|quand pouvez vous passer|pouvez vous passer cette semaine)\b/, reason: "Demande de chiffrage ou d'intervention" },
+    { pattern: /\b(lancer les travaux|demarrer les travaux|realiser le projet|concretiser le projet|mettre en place|mise en service|intervention pour installation)\b/, reason: "Demande de réalisation du projet" }
+  ];
+  for (const signal of signaux) if (signal.pattern.test(n)) return { detected: true, reason: signal.reason };
+  return { detected: false, reason: null };
+}
 function estQuestionOuClarificationWhatsApp(texte) {
   const n = normaliserIntentionWhatsApp(texte);
   if (!n) return false;
