@@ -97,6 +97,9 @@
 }
 
 @media(max-width:600px){
+  #prospectFilters{grid-template-columns:repeat(2,minmax(0,1fr)) !important;}
+  #prospectFilters #searchProspect{grid-column:1 / -1;}
+  #prospectFilters select{width:100%;min-width:0;}
   .prospect-grid{
     grid-template-columns:1fr;
   }
@@ -463,7 +466,7 @@ main{padding:24px 28px;min-width:0}.workspace-panel{display:none!important}.work
 <section class="workspace-panel" data-workspace="prospects"><section class="panel">
   <h2>🔎 Recherche des prospects</h2>
 
-  <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:15px;">
+  <div id="prospectFilters" style="display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:10px;margin-bottom:15px;">
 
     <input
       id="searchProspect"
